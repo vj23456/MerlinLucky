@@ -98,16 +98,28 @@ formatTime() {
 	echo "$timeString"
 }
 
+# 关闭 Lucky 进程并移除 perpd 守护配置，兼容多进程和孤儿进程清理
 close_lucky_process(){
-	lucky_process=$(pidof lucky)
-	if [ -n "${lucky_process}" ]; then
+	local i p
+	# 先让 perpd 停止守护 Lucky，避免清理过程中又被拉起
+	if [ -f "/koolshare/perp/lucky/rc.main" ]; then
+		perpctl d lucky >/dev/null 2>&1
+	fi
+	rm -rf /koolshare/perp/lucky
+	if pidof lucky >/dev/null 2>&1; then
 		echo_date "⛔关闭Lucky进程..."
-		if [ -f "/koolshare/perp/lucky/rc.main" ]; then
-			perpctl d lucky >/dev/null 2>&1
-		fi
-		rm -rf /koolshare/perp/lucky
+		# killall 默认发送 SIGTERM，Lucky 收到后会优雅退出并释放端口
 		killall lucky >/dev/null 2>&1
-		kill -9 "${lucky_process}" >/dev/null 2>&1
+		i=0
+		while pidof lucky >/dev/null 2>&1 && [ "$i" -lt 5 ]; do
+			usleep 200000
+			i=$((i + 1))
+		done
+		# 逐个强制结束残留进程（原脚本把多个PID拼成一个参数，kill -9 无法生效）
+		for p in $(pidof lucky); do
+			kill -9 "$p" >/dev/null 2>&1
+		done
+		sleep 1
 	fi
 }
 
@@ -273,9 +285,11 @@ boot_up)
 	fi
 	;;
 start_nat)
+	# NAT重启后由插件自身重新拉起 Lucky，避免 lucky -rRestart 在 perpd 下产生孤儿进程占用端口
 	if [ "${lucky_enable}" == "1" ]; then
-	    logger "[软件中心]-[${0##*/}]: NAT重启触发重新启动Lucky！"
-		lucky -cd /koolshare/configs/lucky -rRestart
+		logger "[软件中心]-[${0##*/}]: NAT重启触发重新启动Lucky！"
+		close_lucky_process
+		start_lucky_process
 	fi
 	;;	
 stop)
