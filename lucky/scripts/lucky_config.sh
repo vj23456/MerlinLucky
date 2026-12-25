@@ -281,7 +281,7 @@ start)
 	;;
 boot_up)
 	if [ "${lucky_enable}" == "1" ]; then
-		start_lucky | tee -a ${LOG_FILE}
+		start_lucky
 	fi
 	;;
 start_nat)
